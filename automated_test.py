@@ -157,3 +157,28 @@ def test_buffer_overflow(dtype):
   print(len(y))
   print(x.nbytes)
 
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_incompressible_retry(dtype):
+  # Random bit patterns don't compress, so the first attempt overflows
+  # and compress() has to retry with a larger buffer.
+  rng = np.random.default_rng(0)
+  itype = np.uint32 if dtype == np.float32 else np.uint64
+  x = rng.integers(0, np.iinfo(itype).max, size=(64, 64, 64), dtype=itype, endpoint=True).view(dtype)
+  y = fpzip.compress(x)
+  assert len(y) > x.nbytes
+  z = fpzip.decompress(y)
+  assert np.array_equal(x.view(itype), np.squeeze(z, axis=0).view(itype))
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_truncated_stream(dtype):
+  x = np.random.default_rng(0).standard_normal((32, 32, 32)).astype(dtype)
+  y = fpzip.compress(x)
+  for n in (len(y) // 2, len(y) - 1, 30, 10):
+    with pytest.raises(fpzip.FpzipReadError):
+      fpzip.decompress(y[:n])
+
+@pytest.mark.parametrize("encoded", [b"", b"f", b"fp", b"fpy)"])
+def test_short_stream(encoded):
+  with pytest.raises(fpzip.FpzipReadError):
+    fpzip.decompress(encoded)

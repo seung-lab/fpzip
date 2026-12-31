@@ -54,12 +54,20 @@ private:
 
 class RCmemdecoder : public RCdecoder {
 public:
-  RCmemdecoder(const void* buffer) : RCdecoder(), ptr((const uchar*)buffer), begin(ptr) {}
-  uint getbyte() { return *ptr++; }
+  RCmemdecoder(const void* buffer, size_t size = (size_t)-1) : RCdecoder(), ptr((const uchar*)buffer), begin(ptr), size(size) {}
+  uint getbyte()
+  {
+    if ((size_t)(ptr - begin) == size) {
+      error = true;
+      return 0;
+    }
+    return *ptr++;
+  }
   size_t bytes() const { return ptr - begin; }
 private:
   const uchar* ptr;
   const uchar* const begin;
+  const size_t size;
 };
 
 #endif

@@ -50,6 +50,9 @@ void RCqsmodel::reset()
 // return symbol corresponding to cumulative frequency l
 uint RCqsmodel::decode(uint& l, uint& r)
 {
+  // l is out of range only for corrupt or truncated input
+  if (l >= cumf[symbols])
+    l = cumf[symbols] - 1;
   uint i = l >> searchshift;
   uint s = search[i];
   uint h = search[i + 1] + 1;

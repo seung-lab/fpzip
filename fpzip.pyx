@@ -34,6 +34,7 @@ cdef extern from "fpzip.h":
 
   cdef FPZ* fpzip_read_from_file(FILE* file)
   cdef FPZ* fpzip_read_from_buffer(void* buffer) 
+  cdef FPZ* fpzip_read_from_buffer_size(void* buffer, size_t size)
   cdef int fpzip_read_header(FPZ* fpz)
   cdef size_t fpzip_read(FPZ* fpz, void* data)
   cdef void fpzip_read_close(FPZ* fpz)
@@ -125,15 +126,17 @@ def _try_compress(data, buffer_size, precision, order):
   header_bytes = 24 # read.cpp:fpzip_read_header
 
   cdef char fptype = b'f' if data.dtype == np.float32 else b'd'
+  cdef size_t itemsize = 4 if fptype == b'f' else 8
 
   # some compressed data can be bigger than the original data
-  cdef array.array compression_buf = allocate(fptype, data.size + header_bytes)
+  cdef array.array compression_buf = allocate(fptype, buffer_size // itemsize + header_bytes)
+  cdef size_t capacity = len(compression_buf) * itemsize
 
   cdef FPZ* fpz_ptr
   if fptype == b'f':
-    fpz_ptr = fpzip_write_to_buffer(compression_buf.data.as_floats, buffer_size + header_bytes)
+    fpz_ptr = fpzip_write_to_buffer(compression_buf.data.as_floats, capacity)
   else:
-    fpz_ptr = fpzip_write_to_buffer(compression_buf.data.as_doubles, buffer_size + header_bytes)
+    fpz_ptr = fpzip_write_to_buffer(compression_buf.data.as_doubles, capacity)
 
   if data.dtype == np.float32:
     fpz_ptr[0].type = 0 # float
@@ -213,9 +216,10 @@ def decompress(bytes encoded, order='C'):
 
   # line below necessary to convert from PyObject to a naked pointer
   cdef unsigned char *encodedptr = <unsigned char*>encoded 
-  cdef FPZ* fpz_ptr = fpzip_read_from_buffer(<void*>encodedptr)
+  cdef FPZ* fpz_ptr = fpzip_read_from_buffer_size(<void*>encodedptr, len(encoded))
 
   if fpzip_read_header(fpz_ptr) == 0:
+    fpzip_read_close(fpz_ptr)
     raise FpzipReadError("cannot read header: %s" % FPZ_ERROR_STRINGS[fpzip_errno])
 
   cdef char fptype = b'f' if fpz_ptr[0].type == 0 else b'd'
@@ -230,6 +234,7 @@ def decompress(bytes encoded, order='C'):
     read_bytes = fpzip_read(fpz_ptr, buf.data.as_doubles)
 
   if read_bytes == 0:
+    fpzip_read_close(fpz_ptr)
     raise FpzipReadError("decompression failed: %s" % FPZ_ERROR_STRINGS[fpzip_errno])
 
   fpzip_read_close(fpz_ptr)
